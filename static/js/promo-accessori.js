@@ -49,12 +49,45 @@
     state.note = '';
   }
 
-  function readAppTotal() {
+  // Il "Totale" in Riepilogo Ordine è renderizzato da React e include solo
+  // carrello + bundle. Per farlo aumentare anche con i prodotti singoli
+  // scontati lo ricalcoliamo qui, tenendo traccia del valore "puro" di React
+  // (data-pa-base) per non sommare il nostro stesso importo iniettato più volte
+  // quando React non ha ancora ri-renderizzato.
+  function getSummaryAmountEl() {
     var el = document.querySelector('.summary-total');
-    if (!el) return null;
-    var m = (el.textContent || '').match(/([\d]+(?:[.,]\d{1,2})?)\s*$/);
+    return el ? el.lastElementChild : null;
+  }
+
+  function getBaseAppTotal() {
+    var amountSpan = getSummaryAmountEl();
+    if (!amountSpan) return null;
+    var m = (amountSpan.textContent || '').match(/([\d]+(?:[.,]\d{1,2})?)\s*$/);
     if (!m) return null;
-    return parseFloat(m[1].replace(',', '.'));
+    var shown = parseFloat(m[1].replace(',', '.'));
+    var injected = parseFloat(amountSpan.getAttribute('data-pa-injected') || 'NaN');
+    if (shown === injected) {
+      var base = parseFloat(amountSpan.getAttribute('data-pa-base'));
+      if (!isNaN(base)) return base;
+    }
+    return shown;
+  }
+
+  function patchSummaryTotal(sub) {
+    var amountSpan = getSummaryAmountEl();
+    if (!amountSpan) return;
+    var base = getBaseAppTotal();
+    if (base == null) return;
+    if (sub > 0) {
+      var combined = base + sub;
+      amountSpan.setAttribute('data-pa-base', base.toFixed(2));
+      amountSpan.setAttribute('data-pa-injected', combined.toFixed(2));
+      amountSpan.textContent = '€' + combined.toFixed(2);
+    } else if (amountSpan.getAttribute('data-pa-injected')) {
+      amountSpan.textContent = '€' + base.toFixed(2);
+      amountSpan.removeAttribute('data-pa-base');
+      amountSpan.removeAttribute('data-pa-injected');
+    }
   }
 
   /* ---------- corpo email + storico ---------- */
@@ -159,7 +192,6 @@
     + '.pa-dati label{font-size:14px;color:#1d1d1f;cursor:pointer}'
     + '.pa-subtotal{display:flex;justify-content:space-between;font-size:14px;font-weight:700;'
     + 'margin-top:12px;padding-top:12px;border-top:2px solid #e5e5ea;color:#1d1d1f}'
-    + '.pa-combined{display:flex;justify-content:space-between;font-size:13px;color:#6e6e73;margin-top:6px}'
     + '.pa-note-wrap{margin-top:16px}'
     + '.pa-note-label{font-size:13px;font-weight:600;color:#1d1d1f;display:block;margin-bottom:6px}'
     + '.pa-note{width:100%;box-sizing:border-box;border:1px solid #d2d2d7;border-radius:10px;padding:10px 12px;'
@@ -215,7 +247,6 @@
       + '<label for="pa-dati-chk">Passaggio dati (+' + euro(DATA_TRANSFER.price) + ')</label>'
       + '</div>'
       + '<div class="pa-subtotal"><span>Subtotale accessori singoli</span><span data-sub>' + euro(0) + '</span></div>'
-      + '<div class="pa-combined" data-combined style="display:none"></div>'
       + '<div class="pa-note-wrap">'
       + '<label class="pa-note-label" for="pa-note">Note ordine</label>'
       + '<textarea id="pa-note" class="pa-note" placeholder="Es. colore preferito, orario ritiro, richieste particolari…"></textarea>'
@@ -257,16 +288,7 @@
     var subEl = sectionEl.querySelector('[data-sub]');
     if (subEl) subEl.textContent = euro(sub);
 
-    var combined = sectionEl.querySelector('[data-combined]');
-    if (combined) {
-      var appTotal = readAppTotal();
-      if (sub > 0 && appTotal != null) {
-        combined.style.display = 'flex';
-        combined.innerHTML = '<span>Totale ordine completo</span><span>' + euro(appTotal + sub) + '</span>';
-      } else {
-        combined.style.display = 'none';
-      }
-    }
+    patchSummaryTotal(sub);
   }
 
   /* ---------- watchdog: mantiene la sezione dentro il form ordine ---------- */
